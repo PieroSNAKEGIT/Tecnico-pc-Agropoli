@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Spesa</title>
+<meta name="theme-color" content="#166534">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Spesa">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon.svg">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f0f7f0;color:#1c2b1c;padding-bottom:env(safe-area-inset-bottom)}
+header{background:linear-gradient(135deg,#14532d,#16a34a);color:#fff;padding:calc(16px + env(safe-area-inset-top)) 18px 16px}
+header h1{margin:0;font-size:28px}
+header p{margin:4px 0 0;opacity:.9;font-size:14px}
+main{max-width:640px;margin:0 auto;padding:14px}
+.card{background:#fff;border-radius:16px;padding:14px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+h2{font-size:16px;margin:0 0 10px}
+.addrow{display:flex;gap:8px}
+.addrow input[type=text]{flex:1;min-width:0;padding:12px;border:1px solid #cbd5c0;border-radius:12px;font-size:16px}
+#notaInput{width:110px;flex:none}
+button{border:0;border-radius:12px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer}
+.primary{background:#16a34a;color:#fff}
+.ghost{background:#e8f3e8;color:#14532d}
+.danger{background:#fee2e2;color:#991b1b}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{background:#e8f3e8;color:#14532d;border-radius:999px;padding:9px 13px;font-size:14px;font-weight:600}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:12px;padding:12px 4px;border-bottom:1px solid #edf2ea}
+li:last-child{border-bottom:0}
+.check{width:30px;height:30px;flex:none;border-radius:50%;border:2px solid #16a34a;background:#fff;color:#fff;font-size:17px;line-height:1;padding:0}
+li.preso .check{background:#16a34a}
+.nome{flex:1;min-width:0;font-size:17px;word-break:break-word}
+.nota{display:block;font-size:13px;color:#64748b}
+li.preso .nome{text-decoration:line-through;color:#94a38f}
+.del{background:none;color:#b91c1c;font-size:20px;padding:6px 8px}
+.empty{color:#64748b;text-align:center;padding:18px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.small{font-size:13px;color:#64748b}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(80px);background:#14532d;color:#fff;padding:12px 18px;border-radius:999px;font-size:15px;transition:transform .25s;z-index:50;max-width:92vw;text-align:center}
+#toast.show{transform:translateX(-50%)}
+.overlay{position:fixed;inset:0;background:rgba(10,30,15,.55);display:none;align-items:center;justify-content:center;z-index:60;padding:18px}
+.overlay.open{display:flex}
+.sheet{background:#fff;border-radius:20px;padding:22px;max-width:420px;width:100%}
+.sheet input{width:100%;padding:13px;border:1px solid #cbd5c0;border-radius:12px;font-size:16px;margin:10px 0}
+.sheet .row button{flex:1}
+.err{color:#b91c1c;font-size:14px;display:none}
+.err.show{display:block}
+</style>
+</head>
+<body>
+<header><h1>🛒 Spesa</h1><p id="contatore">La tua lista, solo per te</p></header>
+<main>
+  <section class="card">
+    <h2>Aggiungi al volo</h2>
+    <div class="addrow">
+      <input type="text" id="nomeInput" placeholder="Cosa manca?" autocomplete="off" enterkeyhint="done">
+      <input type="text" id="notaInput" placeholder="Quantità" autocomplete="off">
+      <button class="primary" id="addBtn">Aggiungi</button>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Comuni rapidi — tocca per aggiungere</h2>
+    <div class="chips" id="chips"></div>
+  </section>
+  <section class="card">
+    <h2>Da prendere</h2>
+    <ul id="listaDa"></ul>
+    <div class="empty" id="vuotaDa" style="display:none">Niente da prendere. 🎉</div>
+  </section>
+  <section class="card" id="presiCard" style="display:none">
+    <h2>Presi</h2>
+    <ul id="listaPresi"></ul>
+    <div class="row" style="margin-top:10px"><button class="danger" id="svuotaBtn">Svuota presi</button></div>
+  </section>
+  <section class="card">
+    <p class="small" id="syncStatus"></p>
+    <div class="row"><button class="ghost" id="keyBtn">Parola chiave sincronizzazione</button></div>
+  </section>
+</main>
+<div id="toast"></div>
+<div class="overlay" id="keyOverlay">
+  <div class="sheet">
+    <h2>Parola chiave</h2>
+    <p class="small">La lista di Sam è criptata: inserisci la parola chiave una volta sola, resta salvata su questo telefono. È la stessa del Gestionale Interventi.</p>
+    <p class="err" id="keyError"></p>
+    <input type="text" id="keyInput" placeholder="Parola chiave" autocomplete="off" autocapitalize="none" autocorrect="off">
+    <div class="row">
+      <button class="primary" id="keySave">Salva e sincronizza</button>
+      <button class="ghost" id="keyClose">Chiudi</button>
+    </div>
+    <div class="row" style="margin-top:8px"><button class="danger" id="keyRemove">Rimuovi chiave salvata</button></div>
+  </div>
+</div>
+<script>
+'use strict';
+var LS_ITEMS='spesa-v1', LS_META='spesa-sam-sync-v1', LS_KEY='spesa-sam-key-v1';
+var SAM_URL='spesa.enc.json';
+var COMUNI=['Uova','Yogurt','Panini per Nesme','Pane','Croccantini per Kit','Lettiera per Kit','Acqua','Nutella','Ceci','Fagioli','Verdure','Banane','Maionese','Sugo','Bacon','Latte','Pasta','Pomodori','Insalata','Pollo','Formaggio','Caffè','Carta igienica'];
+var items=load(LS_ITEMS,[]);
+var sync=load(LS_META,{meta:{},eliminati:{}});
+var pendingPayload=null, promptShown=false;
+function $(id){return document.getElementById(id);}
+function load(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v;}catch(e){return d;}}
+function save(){try{localStorage.setItem(LS_ITEMS,JSON.stringify(items));localStorage.setItem(LS_META,JSON.stringify(sync));}catch(e){}}
+function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+var toastTimer=null;
+function toast(msg){var t=$('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show');},2600);}
+function norm(s){return String(s||'').trim().toLowerCase();}
+function addItem(nome,nota){
+  nome=String(nome||'').trim(); if(!nome) return;
+  var ex=null;
+  items.forEach(function(i){if(norm(i.nome)===norm(nome)) ex=i;});
+  if(ex){
+    if(ex.preso){ex.preso=false;save();render();toast(nome+': di nuovo da prendere');}
+    else toast(nome+' è già in lista');
+    return;
+  }
+  items.unshift({id:'tel-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),nome:nome,nota:String(nota||'').trim(),preso:false,creatoIl:Date.now()});
+  save();render();toast(nome+' aggiunto');
+}
+function removeItem(id){
+  items=items.filter(function(i){return i.id!==id;});
+  if(String(id).indexOf('sam-')===0) sync.eliminati[id]=true;
+  save();render();
+}
+function render(){
+  var da=items.filter(function(i){return !i.preso;});
+  var presi=items.filter(function(i){return i.preso;});
+  $('contatore').textContent=da.length? da.length+(da.length===1?' cosa da prendere':' cose da prendere') : 'Lista completata 🎉';
+  function row(i){
+    return '<li class="'+(i.preso?'preso':'')+'"><button class="check" data-toggle="'+esc(i.id)+'" aria-label="Preso">'+(i.preso?'✓':'')+'</button>'
+      +'<span class="nome">'+esc(i.nome)+(i.nota?'<span class="nota">'+esc(i.nota)+'</span>':'')+'</span>'
+      +'<button class="del" data-del="'+esc(i.id)+'" aria-label="Elimina">✕</button></li>';
+  }
+  $('listaDa').innerHTML=da.map(row).join('');
+  $('vuotaDa').style.display=da.length?'none':'';
+  $('presiCard').style.display=presi.length?'':'none';
+  $('listaPresi').innerHTML=presi.map(row).join('');
+  $('syncStatus').textContent=getKey()
+    ? 'Sincronizzazione con Sam: attiva, parola chiave salvata su questo telefono. La lista è criptata, la vedi solo tu.'
+    : 'Sincronizzazione con Sam: parola chiave non ancora inserita.';
+  document.querySelectorAll('[data-toggle]').forEach(function(b){b.onclick=function(){
+    items.forEach(function(i){if(i.id===b.getAttribute('data-toggle')) i.preso=!i.preso;});
+    save();render();
+  };});
+  document.querySelectorAll('[data-del]').forEach(function(b){b.onclick=function(){removeItem(b.getAttribute('data-del'));};});
+}
+$('chips').innerHTML=COMUNI.map(function(c){return '<button class="chip" data-chip="'+esc(c)+'">+ '+esc(c)+'</button>';}).join('');
+document.querySelectorAll('[data-chip]').forEach(function(b){b.onclick=function(){addItem(b.getAttribute('data-chip'),'');};});
+$('addBtn').onclick=function(){addItem($('nomeInput').value,$('notaInput').value);$('nomeInput').value='';$('notaInput').value='';$('nomeInput').focus();};
+$('nomeInput').addEventListener('keydown',function(e){if(e.key==='Enter')$('addBtn').click();});
+$('notaInput').addEventListener('keydown',function(e){if(e.key==='Enter')$('addBtn').click();});
+$('svuotaBtn').onclick=function(){
+  items.filter(function(i){return i.preso;}).forEach(function(i){if(String(i.id).indexOf('sam-')===0)sync.eliminati[i.id]=true;});
+  items=items.filter(function(i){return !i.preso;});
+  save();render();toast('Presi svuotati');
+};
+function getKey(){try{return localStorage.getItem(LS_KEY)||'';}catch(e){return '';}}
+function b64ToBytes(b64){var bin=atob(String(b64||''));var b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b;}
+function decryptPayload(payload,pass){
+  if(!window.crypto||!crypto.subtle) return Promise.reject(new Error('webcrypto'));
+  return crypto.subtle.importKey('raw',new TextEncoder().encode(String(pass||'').trim().toLowerCase()),'PBKDF2',false,['deriveKey'])
+    .then(function(base){return crypto.subtle.deriveKey({name:'PBKDF2',salt:b64ToBytes(payload.sale),iterations:payload.iterazioni||210000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);})
+    .then(function(key){return crypto.subtle.decrypt({name:'AES-GCM',iv:b64ToBytes(payload.iv)},key,b64ToBytes(payload.dati));})
+    .then(function(buf){return JSON.parse(new TextDecoder().decode(buf));});
+}
+function mergeSam(list){
+  if(!Array.isArray(list))return 0;
+  var changed=0;
+  list.forEach(function(r){
+    if(!r||!r.id||sync.eliminati[r.id])return;
+    var versione=r.versione||1, ex=null;
+    items.forEach(function(i){if(i.id===r.id)ex=i;});
+    if(!ex){
+      items.push({id:r.id,nome:r.nome||'',nota:r.nota||'',preso:false,creatoIl:Date.now()});
+      sync.meta[r.id]={versione:versione};changed++;
+    }else if(versione>((sync.meta[r.id]||{}).versione||0)){
+      ex.nome=r.nome||ex.nome;ex.nota=r.nota||'';
+      sync.meta[r.id]={versione:versione};changed++;
+    }
+  });
+  if(changed){save();render();toast('Lista aggiornata da Sam');}
+  return changed;
+}
+function openKey(msg){
+  var e=$('keyError');
+  if(msg){e.textContent=msg;e.classList.add('show');}else{e.textContent='';e.classList.remove('show');}
+  $('keyRemove').style.display=getKey()?'':'none';
+  $('keyOverlay').classList.add('open');
+  setTimeout(function(){$('keyInput').focus();},60);
+}
+function closeKey(){$('keyOverlay').classList.remove('open');}
+function fetchPayload(){
+  return fetch(SAM_URL+'?v='+Date.now(),{cache:'no-store'}).then(function(r){if(!r.ok)throw new Error('http '+r.status);return r.json();});
+}
+function syncSam(){
+  if(!navigator.onLine||!window.fetch)return;
+  fetchPayload().then(function(payload){
+    pendingPayload=payload;
+    var key=getKey();
+    if(!key){if(!promptShown){promptShown=true;openKey('');}return;}
+    return decryptPayload(payload,key)
+      .then(function(p){mergeSam(Array.isArray(p)?p:p.articoli);})
+      .catch(function(){if(!promptShown){promptShown=true;openKey('La parola chiave salvata non apre la lista di Sam. Controllala e reinseriscila.');}});
+  }).catch(function(){});
+}
+$('keyBtn').onclick=function(){openKey('');};
+$('keyClose').onclick=closeKey;
+$('keyRemove').onclick=function(){try{localStorage.removeItem(LS_KEY);}catch(e){} closeKey();render();toast('Chiave rimossa: sincronizzazione in pausa');};
+$('keySave').onclick=function(){
+  var key=$('keyInput').value.trim();
+  if(!key){openKey('Scrivi la parola chiave.');return;}
+  var payloadP=pendingPayload?Promise.resolve(pendingPayload):fetchPayload();
+  payloadP.then(function(payload){return decryptPayload(payload,key).then(function(p){
+    try{localStorage.setItem(LS_KEY,key);}catch(e){}
+    closeKey();render();mergeSam(Array.isArray(p)?p:p.articoli);toast('Parola chiave salvata');
+  });}).catch(function(){openKey('Parola chiave non giusta, riprova.');});
+};
+render();
+syncSam();
+window.addEventListener('online',syncSam);
+if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js').catch(function(){});}
+</script>
+</body>
+</html>

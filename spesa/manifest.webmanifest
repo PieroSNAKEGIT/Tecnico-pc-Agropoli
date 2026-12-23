@@ -1,0 +1,14 @@
+{
+  "name": "Spesa",
+  "short_name": "Spesa",
+  "description": "Lista della spesa personale, criptata e sincronizzata con Sam.",
+  "lang": "it",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f0f7f0",
+  "theme_color": "#166534",
+  "icons": [{"src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+}
