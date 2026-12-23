@@ -99,9 +99,16 @@ header.top p{margin:0;color:#cfe3f2;font-size:.92rem}
 
 /* Cards */
 .list{display:flex;flex-direction:column;gap:12px;margin:16px 0 8px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:0 3px 12px rgba(18,60,90,.06)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:0;overflow:hidden;box-shadow:0 3px 12px rgba(18,60,90,.06)}
 .card.done{opacity:.72}
-.card-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.card-head{display:block;width:100%;text-align:left;background:transparent;border:0;padding:16px;cursor:pointer;color:inherit;font:inherit}
+.card-head:active{background:var(--surface2)}
+.card-head-row{display:flex;align-items:center;gap:8px}
+.card-head h3{flex:1 1 auto;min-width:0}
+.chevron{flex:0 0 auto;width:22px;height:22px;color:var(--muted);transition:transform .18s ease}
+.card.open .chevron{transform:rotate(180deg)}
+.card-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.card-body{padding:0 16px 16px;border-top:1px solid var(--line);padding-top:12px}
 .badge{font-size:.74rem;font-weight:800;letter-spacing:.03em;padding:4px 9px;border-radius:999px;background:var(--chip);color:var(--brand2)}
 @media (prefers-color-scheme:dark){.badge{color:#9fd0f5}}
 .badge.p-urgente{background:var(--danger-bg);color:var(--danger)}
@@ -424,6 +431,7 @@ var PRIORITY_LABEL = {urgente:'Urgente', alta:'Alta', normale:'Normale', bassa:'
 var STATE_LABEL = {'da-fare':'Da fare','in-corso':'In corso', fatto:'Fatto'};
 
 var jobs = loadJobs();
+var openCards = {}; /* schede a tendina: chiuse di default */
 var currentView = 'oggi';
 var searchText = '';
 var editingId = null;
@@ -727,24 +735,36 @@ function matchesSearch(j){
 
 function cardHtml(j){
   var when = formatWhen(j);
-  var html = '<article class="card' + (isOpen(j) ? '' : ' done') + '">';
-  html += '<div class="card-top">';
+  var open = !!openCards[j.id];
+  var html = '<article class="card' + (isOpen(j) ? '' : ' done') + (open ? ' open' : '') + '">';
+  /* Chiusa: solo posto, tipo, urgente (se lo e') e data/ora. Tocca per aprire. */
+  html += '<button class="card-head" type="button" data-act="toggle" data-id="' + esc(j.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + (open ? 'Chiudi' : 'Apri') + ' intervento ' + esc(j.cliente) + '">';
+  html += '<span class="card-head-row"><h3>' + esc(j.cliente) + '</h3>';
+  html += '<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>';
+  html += '<span class="card-top">';
   html += '<span class="badge">' + esc(j.tipo) + '</span>';
-  if(j.priorita && j.priorita !== 'normale'){
-    html += '<span class="badge p-' + esc(j.priorita) + '">' + esc(PRIORITY_LABEL[j.priorita] || j.priorita) + '</span>';
+  if(j.priorita === 'urgente'){
+    html += '<span class="badge p-urgente">Urgente</span>';
   }
-  if(j.stato === 'in-corso') html += '<span class="badge state-in-corso">In corso</span>';
-  if(j.stato === 'fatto') html += '<span class="badge state-fatto">Fatto</span>';
-  if(isLate(j)) html += '<span class="badge late">In ritardo</span>';
   html += '<span class="when">' + esc(when.main) + '<small>' + esc(when.sub) + '</small></span>';
-  html += '</div>';
-  html += '<h3>' + esc(j.cliente) + '</h3>';
-  if(j.dispositivo) html += '<p class="device">' + esc(j.dispositivo) + '</p>';
-  if(j.indirizzo) html += '<p class="addr">' + esc(j.indirizzo) + '</p>';
-  if(j.telefono) html += '<p class="addr">' + esc(j.telefono) + '</p>';
-  if(j.portare) html += '<div class="bring"><span>Da portare:</span> ' + esc(j.portare) + '</div>';
-  if(j.note) html += '<p class="notes">' + esc(j.note) + '</p>';
-  html += actionButtons(j, false);
+  html += '</span></button>';
+  if(open){
+    html += '<div class="card-body">';
+    if(j.priorita && j.priorita !== 'normale' && j.priorita !== 'urgente'){
+      html += '<p class="addr">Priorità: ' + esc(PRIORITY_LABEL[j.priorita] || j.priorita) + '</p>';
+    }
+    if(j.stato === 'in-corso') html += '<p class="addr">Stato: In corso</p>';
+    if(j.stato === 'fatto') html += '<p class="addr">Stato: Fatto</p>';
+    if(isLate(j)) html += '<p class="addr"><strong>In ritardo</strong></p>';
+    if(j.dispositivo) html += '<p class="device">' + esc(j.dispositivo) + '</p>';
+    if(j.descrizione) html += '<p class="notes">' + esc(j.descrizione) + '</p>';
+    if(j.indirizzo) html += '<p class="addr">' + esc(j.indirizzo) + '</p>';
+    if(j.telefono) html += '<p class="addr">' + esc(j.telefono) + '</p>';
+    if(j.portare) html += '<div class="bring"><span>Da portare:</span> ' + esc(j.portare) + '</div>';
+    if(j.note) html += '<p class="notes">' + esc(j.note) + '</p>';
+    html += actionButtons(j, false);
+    html += '</div>';
+  }
   html += '</article>';
   return html;
 }
@@ -919,6 +939,7 @@ $('list').addEventListener('click', function(ev){
   var id = btn.getAttribute('data-id');
   if(act === 'new'){ openForm(null); return; }
   if(act === 'example'){ addExample(); return; }
+  if(act === 'toggle'){ if(openCards[id]) delete openCards[id]; else openCards[id] = true; render(); return; }
   var job = null;
   for(var i=0;i<jobs.length;i++) if(jobs[i].id === id) job = jobs[i];
   if(!job) return;
