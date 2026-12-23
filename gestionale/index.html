@@ -88,10 +88,10 @@ header.top p{margin:0;color:#cfe3f2;font-size:.92rem}
   background:transparent;color:var(--muted);font-size:1.15rem;display:none;
 }
 .search.has-text .clear{display:block}
-.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;background:var(--chip);padding:5px;border-radius:14px}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;background:var(--chip);padding:5px;border-radius:14px}
 .tabs button{
   border:0;background:transparent;border-radius:10px;min-height:44px;padding:8px 2px;
-  font-weight:700;font-size:.88rem;color:var(--muted);white-space:nowrap;
+  font-weight:700;font-size:.8rem;color:var(--muted);white-space:nowrap;
 }
 .tabs button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 2px 8px rgba(18,60,90,.15)}
 .tabs .n{display:inline-block;min-width:20px;padding:0 5px;margin-left:3px;border-radius:999px;background:var(--brand);color:#fff;font-size:.72rem;line-height:18px;vertical-align:2px}
@@ -258,6 +258,7 @@ footer{color:var(--muted);font-size:.85rem;text-align:center;padding:10px 16px 4
     <button type="button" role="tab" data-view="prossimi" aria-selected="false">Prossimi<span class="n" id="nProssimi">0</span></button>
     <button type="button" role="tab" data-view="aperti" aria-selected="false">Aperti<span class="n" id="nAperti">0</span></button>
     <button type="button" role="tab" data-view="fatti" aria-selected="false">Fatti<span class="n" id="nFatti">0</span></button>
+    <button type="button" role="tab" data-view="clienti" aria-selected="false">Clienti<span class="n" id="nClienti">0</span></button>
   </nav>
 
   <section class="list" id="list" aria-live="polite"></section>
@@ -432,6 +433,7 @@ var STATE_LABEL = {'da-fare':'Da fare','in-corso':'In corso', fatto:'Fatto'};
 
 var jobs = loadJobs();
 var openCards = {}; /* schede a tendina: chiuse di default */
+var openClients = {}; /* schede cliente aperte */
 var currentView = 'oggi';
 var searchText = '';
 var editingId = null;
@@ -769,11 +771,72 @@ function cardHtml(j){
   return html;
 }
 
+
+/* Sezione Clienti: ricavata automaticamente dagli interventi (locali + Sam),
+   deduplicata per nome. Ogni nuovo intervento crea o aggiorna il cliente. */
+function clientKey(name){
+  var k = String(name || '').trim().toLowerCase().replace(/\s+/g,' ');
+  try{ k = k.normalize('NFD').replace(/[\u0300-\u036f]/g,''); }catch(e){}
+  return k;
+}
+function buildClients(){
+  var map = {}, order = [];
+  var sorted = jobs.slice().sort(sortJobs);
+  sorted.forEach(function(j){
+    var name = String(j.cliente || '').trim();
+    if(!name) return;
+    var key = clientKey(name);
+    if(!map[key]){
+      map[key] = {key:key, nome:name, indirizzo:'', telefono:'', interventi:[], aperti:0, ultimo:null};
+      order.push(key);
+    }
+    var c = map[key];
+    c.interventi.push(j);
+    if(isOpen(j)) c.aperti++;
+    if(j.indirizzo) c.indirizzo = j.indirizzo;
+    if(j.telefono) c.telefono = j.telefono;
+    if(!c.ultimo || (jobDateTime(j) || '') >= (jobDateTime(c.ultimo) || '')) c.ultimo = j;
+  });
+  return order.map(function(k){ return map[k]; }).sort(function(a,b){
+    return a.nome.toLowerCase() < b.nome.toLowerCase() ? -1 : 1;
+  });
+}
+function clientMatchesSearch(c){
+  if(!searchText) return true;
+  var hay = [c.nome,c.indirizzo,c.telefono].join(' ').toLowerCase();
+  return hay.indexOf(searchText.toLowerCase()) !== -1;
+}
+function clientCardHtml(c){
+  var open = !!openClients[c.key];
+  var n = c.interventi.length;
+  var html = '<article class="card' + (open ? ' open' : '') + '">';
+  html += '<button class="card-head" type="button" data-act="toggle-client" data-id="' + esc(c.key) + '" aria-expanded="' + (open ? 'true' : 'false') + '" aria-label="' + (open ? 'Chiudi' : 'Apri') + ' cliente ' + esc(c.nome) + '">';
+  html += '<span class="card-head-row"><h3>' + esc(c.nome) + '</h3>';
+  html += '<svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>';
+  html += '<span class="card-top">';
+  html += '<span class="badge">' + n + (n === 1 ? ' intervento' : ' interventi') + '</span>';
+  if(c.aperti) html += '<span class="badge state-in-corso">' + c.aperti + ' aperti</span>';
+  if(c.ultimo) html += '<span class="when">' + esc(formatWhen(c.ultimo).main) + '<small>ultimo intervento</small></span>';
+  html += '</span></button>';
+  if(open){
+    html += '<div class="card-body">';
+    if(c.indirizzo) html += '<p class="addr">' + esc(c.indirizzo) + '</p>';
+    if(c.telefono) html += '<p class="addr">' + esc(c.telefono) + '</p>';
+    html += actionButtons({id:c.ultimo ? c.ultimo.id : '', cliente:c.nome, indirizzo:c.indirizzo, telefono:c.telefono}, true);
+    html += '<p class="addr" style="margin-top:14px"><strong>Interventi di ' + esc(c.nome) + '</strong></p>';
+    html += c.interventi.slice().sort(sortJobs).map(cardHtml).join('');
+    html += '</div>';
+  }
+  html += '</article>';
+  return html;
+}
+
 var EMPTY_TEXT = {
   oggi:     {t:'Niente per oggi', p:'Nessun intervento aperto con data di oggi. Controlla in Aperti o aggiungine uno nuovo.'},
   prossimi: {t:'Nessuna tappa in programma', p:'Gli interventi con data da domani in poi compariranno qui.'},
   aperti:   {t:'Tutto chiuso', p:'Non hai interventi aperti. Quando ti chiamano per un ritiro, una consegna o una riparazione, aggiungilo qui.'},
-  fatti:    {t:'Ancora nessun intervento fatto', p:'Quando segni un intervento come Fatto, lo ritrovi in questa vista.'}
+  fatti:    {t:'Ancora nessun intervento fatto', p:'Quando segni un intervento come Fatto, lo ritrovi in questa vista.'},
+  clienti:  {t:'Ancora nessun cliente', p:'I clienti compaiono qui da soli, presi dai tuoi interventi: ogni nuovo intervento aggiunge o aggiorna il suo cliente, senza doppioni.'}
 };
 
 function render(){
@@ -785,6 +848,7 @@ function render(){
   $('nProssimi').textContent = viewJobs('prossimi').length;
   $('nAperti').textContent = viewJobs('aperti').length;
   $('nFatti').textContent = viewJobs('fatti').length;
+  $('nClienti').textContent = buildClients().length;
   $('statToday').textContent = viewJobs('oggi').length;
   $('statOpen').textContent = viewJobs('aperti').length;
   var late = jobs.filter(isLate).length;
@@ -793,8 +857,20 @@ function render(){
 
   renderNext();
 
-  var items = viewJobs(currentView).filter(matchesSearch);
   var list = $('list');
+  if(currentView === 'clienti'){
+    var clients = buildClients().filter(clientMatchesSearch);
+    if(!clients.length){
+      var ec = EMPTY_TEXT.clienti;
+      list.innerHTML = '<div class="empty"><h3>' + esc(searchText ? 'Nessun cliente trovato' : ec.t) + '</h3><p>' +
+        esc(searchText ? 'Nessun cliente contiene “' + searchText + '”. Cancella la ricerca per vederli tutti.' : ec.p) +
+        '</p><div class="row"><button class="btn nav" type="button" data-act="new">Nuovo intervento</button></div></div>';
+      return;
+    }
+    list.innerHTML = clients.map(clientCardHtml).join('');
+    return;
+  }
+  var items = viewJobs(currentView).filter(matchesSearch);
   if(!items.length){
     var e = EMPTY_TEXT[currentView];
     var title = searchText ? 'Nessun risultato' : e.t;
@@ -940,6 +1016,7 @@ $('list').addEventListener('click', function(ev){
   if(act === 'new'){ openForm(null); return; }
   if(act === 'example'){ addExample(); return; }
   if(act === 'toggle'){ if(openCards[id]) delete openCards[id]; else openCards[id] = true; render(); return; }
+  if(act === 'toggle-client'){ if(openClients[id]) delete openClients[id]; else openClients[id] = true; render(); return; }
   var job = null;
   for(var i=0;i<jobs.length;i++) if(jobs[i].id === id) job = jobs[i];
   if(!job) return;
