@@ -269,7 +269,7 @@ footer{color:var(--muted);font-size:.85rem;text-align:center;padding:10px 16px 4
 
   <section class="panel" aria-label="Backup dei dati">
     <h3>Backup</h3>
-    <p>Gli interventi sono salvati su questo telefono. Ogni tanto esporta una copia: se cancelli i dati di Safari, senza backup si perdono.</p>
+    <p>Gli interventi sono salvati su questo telefono. Quelli preparati da Sam si aggiornano da soli a ogni apertura, se sei online. Ogni tanto esporta una copia: se cancelli i dati di Safari, senza backup si perdono.</p>
     <div class="row">
       <button class="btn" type="button" id="exportBtn">Esporta backup</button>
       <button class="btn" type="button" id="importBtn">Importa backup</button>
@@ -389,6 +389,8 @@ footer{color:var(--muted);font-size:.85rem;text-align:center;padding:10px 16px 4
 <script>
 'use strict';
 var STORAGE_KEY = 'gestionale-interventi-v1';
+var SAM_META_KEY = 'gestionale-interventi-sam-sync-v1';
+var SAM_URL = 'interventi.json';
 var SW_PATH = 'sw.js';
 var TYPES = ['Ritiro','Consegna','Sostituzione pezzo','Riparazione','Diagnosi','Altro'];
 var PRIORITY_ORDER = {urgente:0, alta:1, normale:2, bassa:3};
@@ -421,6 +423,75 @@ function loadJobs(){
 function saveJobs(){
   try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(jobs)); }
   catch(e){ toast('Salvataggio non riuscito: memoria piena?'); }
+}
+
+/* Sincronizzazione con gli interventi preparati da Sam (interventi.json).
+   Regole semplici:
+   - gli interventi creati sul telefono non vengono mai toccati;
+   - un intervento Sam nuovo compare, uno Sam con versione piu' alta si aggiorna;
+   - se sul telefono e' stato segnato Fatto, resta Fatto anche se Sam lo aggiorna;
+   - se sul telefono e' stato eliminato, non ricompare (tombstone in SAM_META_KEY);
+   - modifiche locali a un intervento Sam restano finche' Sam non alza la versione. */
+function loadSamMeta(){
+  try{
+    var parsed = JSON.parse(localStorage.getItem(SAM_META_KEY) || '{}');
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+  }catch(e){ return {}; }
+}
+function saveSamMeta(meta){
+  try{ localStorage.setItem(SAM_META_KEY, JSON.stringify(meta)); }catch(e){}
+}
+function samFields(r){
+  return {
+    tipo: TYPES.indexOf(r.tipo) !== -1 ? r.tipo : 'Altro',
+    cliente: String(r.cliente || ''),
+    data: r.data || '', ora: r.ora || '',
+    indirizzo: r.indirizzo || '', telefono: r.telefono || '',
+    dispositivo: r.dispositivo || '', portare: r.portare || '',
+    note: r.note || '',
+    priorita: PRIORITY_ORDER[r.priorita] != null ? r.priorita : 'normale'
+  };
+}
+function mergeSamJobs(localJobs, remoteList, meta){
+  var changed = 0;
+  (remoteList || []).forEach(function(r){
+    if(!r || !r.id || String(r.id).indexOf('sam-') !== 0 || !r.cliente) return;
+    var versione = typeof r.versione === 'number' ? r.versione : 1;
+    var m = meta[r.id] || {};
+    if(m.eliminato) return; /* eliminato sul telefono: non ricompare */
+    var existing = null;
+    for(var i=0;i<localJobs.length;i++) if(localJobs[i].id === r.id) existing = localJobs[i];
+    if(!existing){
+      var job = samFields(r);
+      job.id = r.id;
+      job.creatoIl = Date.now();
+      job.stato = STATE_LABEL[r.stato] ? r.stato : 'da-fare';
+      localJobs.push(job);
+      meta[r.id] = {versione: versione};
+      changed++;
+    }else if(versione > (m.versione || 0)){
+      var fields = samFields(r);
+      for(var k in fields) existing[k] = fields[k];
+      if(existing.stato !== 'fatto' && STATE_LABEL[r.stato]) existing.stato = r.stato;
+      meta[r.id] = {versione: versione};
+      changed++;
+    }
+  });
+  return changed;
+}
+function syncSamJobs(){
+  if(!navigator.onLine || !window.fetch) return;
+  fetch(SAM_URL + '?v=' + Date.now(), {cache: 'no-store'})
+    .then(function(res){ if(!res.ok) throw new Error('http ' + res.status); return res.json(); })
+    .then(function(parsed){
+      var list = Array.isArray(parsed) ? parsed : parsed.interventi;
+      if(!Array.isArray(list)) return;
+      var meta = loadSamMeta();
+      var changed = mergeSamJobs(jobs, list, meta);
+      saveSamMeta(meta);
+      if(changed){ saveJobs(); render(); toast('Interventi aggiornati da Sam'); }
+    })
+    .catch(function(){ /* offline o file assente: si continua coi dati locali */ });
 }
 
 function pad(n){ return (n < 10 ? '0' : '') + n; }
@@ -744,6 +815,11 @@ $('confirmNo').addEventListener('click', function(){
   $('confirmOverlay').classList.remove('open');
 });
 $('confirmYes').addEventListener('click', function(){
+  if(pendingDeleteId && String(pendingDeleteId).indexOf('sam-') === 0){
+    var meta = loadSamMeta();
+    meta[pendingDeleteId] = {versione: (meta[pendingDeleteId] || {}).versione || 0, eliminato: true};
+    saveSamMeta(meta);
+  }
   jobs = jobs.filter(function(j){ return j.id !== pendingDeleteId; });
   pendingDeleteId = null;
   $('confirmOverlay').classList.remove('open');
@@ -839,7 +915,7 @@ function syncNet(){
   badge.textContent = online ? 'Online' : 'Offline';
   badge.classList.toggle('off', !online);
 }
-window.addEventListener('online', syncNet);
+window.addEventListener('online', function(){ syncNet(); syncSamJobs(); });
 window.addEventListener('offline', syncNet);
 syncNet();
 
@@ -849,6 +925,7 @@ if(window.matchMedia('(display-mode: standalone)').matches || window.navigator.s
 }
 
 render();
+syncSamJobs();
 
 /* Service worker: solo quando la pagina è ospitata su HTTPS (o localhost) */
 if('serviceWorker' in navigator && SW_PATH){
