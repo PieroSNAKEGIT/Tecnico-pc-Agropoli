@@ -269,11 +269,15 @@ footer{color:var(--muted);font-size:.85rem;text-align:center;padding:10px 16px 4
 
   <section class="panel" aria-label="Backup dei dati">
     <h3>Backup</h3>
-    <p>Gli interventi sono salvati su questo telefono. Quelli preparati da Sam si aggiornano da soli a ogni apertura, se sei online. Ogni tanto esporta una copia: se cancelli i dati di Safari, senza backup si perdono.</p>
+    <p>Gli interventi sono salvati su questo telefono. Quelli preparati da Sam arrivano criptati e si aggiornano da soli a ogni apertura, se sei online e hai inserito la parola chiave. Ogni tanto esporta una copia: se cancelli i dati di Safari, senza backup si perdono.</p>
     <div class="row">
       <button class="btn" type="button" id="exportBtn">Esporta backup</button>
       <button class="btn" type="button" id="importBtn">Importa backup</button>
       <input type="file" id="importFile" accept="application/json,.json" hidden>
+    </div>
+    <p id="syncKeyStatus">Sincronizzazione con Sam: parola chiave non ancora inserita.</p>
+    <div class="row">
+      <button class="btn" type="button" id="syncKeyBtn">Parola chiave sincronizzazione</button>
     </div>
   </section>
 
@@ -384,13 +388,35 @@ footer{color:var(--muted);font-size:.85rem;text-align:center;padding:10px 16px 4
   </div>
 </div>
 
+<div class="overlay" id="syncKeyOverlay" role="dialog" aria-modal="true" aria-labelledby="syncKeyTitle">
+  <form class="sheet" id="syncKeyForm" novalidate>
+    <div class="sheet-head"><h2 id="syncKeyTitle">Parola chiave</h2></div>
+    <p style="color:var(--muted);line-height:1.5">Gli interventi preparati da Sam arrivano criptati: solo tu, con questa parola chiave, puoi leggerli. Inseriscila una volta sola, poi l'app la ricorda su questo telefono.</p>
+    <div class="field">
+      <label for="syncKeyInput">Parola chiave</label>
+      <input id="syncKeyInput" type="text" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="parola-parola-parola-00">
+    </div>
+    <div class="form-error" id="syncKeyError" role="alert"></div>
+    <div class="sheet-actions">
+      <button class="cancel" type="button" id="syncKeyCancel">Non ora</button>
+      <button class="save" type="submit" id="syncKeySave">Salva e sincronizza</button>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" type="button" id="syncKeyRemove" style="display:none">Rimuovi chiave salvata</button>
+    </div>
+  </form>
+</div>
+
 <div id="toast" role="status"></div>
 
 <script>
 'use strict';
 var STORAGE_KEY = 'gestionale-interventi-v1';
 var SAM_META_KEY = 'gestionale-interventi-sam-sync-v1';
-var SAM_URL = 'interventi.json';
+var SAM_URL = 'interventi.enc.json';
+var SAM_KEY_KEY = 'gestionale-interventi-sam-key-v1';
+var pendingSamPayload = null;
+var syncKeyPromptShown = false;
 var SW_PATH = 'sw.js';
 var TYPES = ['Ritiro','Consegna','Sostituzione pezzo','Riparazione','Diagnosi','Altro'];
 var PRIORITY_ORDER = {urgente:0, alta:1, normale:2, bassa:3};
@@ -425,7 +451,7 @@ function saveJobs(){
   catch(e){ toast('Salvataggio non riuscito: memoria piena?'); }
 }
 
-/* Sincronizzazione con gli interventi preparati da Sam (interventi.json).
+/* Sincronizzazione con gli interventi preparati da Sam (interventi.enc.json, criptati).
    Regole semplici:
    - gli interventi creati sul telefono non vengono mai toccati;
    - un intervento Sam nuovo compare, uno Sam con versione piu' alta si aggiorna;
@@ -479,21 +505,78 @@ function mergeSamJobs(localJobs, remoteList, meta){
   });
   return changed;
 }
+function b64ToBytes(b64){
+  var bin = atob(String(b64 || ''));
+  var bytes = new Uint8Array(bin.length);
+  for(var i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+function normalizeSamKey(k){ return String(k || '').trim().toLowerCase(); }
+function getSamKey(){
+  try{ return localStorage.getItem(SAM_KEY_KEY) || ''; }catch(e){ return ''; }
+}
+function decryptSamPayload(payload, passphrase){
+  if(!window.crypto || !crypto.subtle) return Promise.reject(new Error('webcrypto'));
+  var enc = new TextEncoder();
+  return crypto.subtle.importKey('raw', enc.encode(normalizeSamKey(passphrase)), 'PBKDF2', false, ['deriveKey'])
+    .then(function(base){
+      return crypto.subtle.deriveKey(
+        {name:'PBKDF2', salt:b64ToBytes(payload.sale), iterations:payload.iterazioni || 210000, hash:'SHA-256'},
+        base, {name:'AES-GCM', length:256}, false, ['decrypt']);
+    })
+    .then(function(key){
+      return crypto.subtle.decrypt({name:'AES-GCM', iv:b64ToBytes(payload.iv)}, key, b64ToBytes(payload.dati));
+    })
+    .then(function(buf){ return JSON.parse(new TextDecoder().decode(buf)); });
+}
+function applySamList(list){
+  if(!Array.isArray(list)) return 0;
+  var meta = loadSamMeta();
+  var changed = mergeSamJobs(jobs, list, meta);
+  saveSamMeta(meta);
+  if(changed){ saveJobs(); render(); toast('Interventi aggiornati da Sam'); }
+  return changed;
+}
+function updateSyncKeyStatus(){
+  var el = $('syncKeyStatus');
+  if(el) el.textContent = getSamKey()
+    ? 'Sincronizzazione con Sam: attiva, parola chiave salvata su questo telefono.'
+    : 'Sincronizzazione con Sam: parola chiave non ancora inserita.';
+}
+function openSyncKey(errorMsg){
+  var err = $('syncKeyError');
+  if(errorMsg){ err.textContent = errorMsg; err.classList.add('show'); }
+  else { err.textContent = ''; err.classList.remove('show'); }
+  $('syncKeyRemove').style.display = getSamKey() ? '' : 'none';
+  $('syncKeyOverlay').classList.add('open');
+  setTimeout(function(){ $('syncKeyInput').focus(); }, 60);
+}
+function closeSyncKey(){ $('syncKeyOverlay').classList.remove('open'); }
+function fetchSamPayload(){
+  return fetch(SAM_URL + '?v=' + Date.now(), {cache: 'no-store'})
+    .then(function(res){ if(!res.ok) throw new Error('http ' + res.status); return res.json(); });
+}
 function syncSamJobs(){
   if(!navigator.onLine || !window.fetch) return;
-  fetch(SAM_URL + '?v=' + Date.now(), {cache: 'no-store'})
-    .then(function(res){ if(!res.ok) throw new Error('http ' + res.status); return res.json(); })
-    .then(function(parsed){
-      var list = Array.isArray(parsed) ? parsed : parsed.interventi;
-      if(!Array.isArray(list)) return;
-      var meta = loadSamMeta();
-      var changed = mergeSamJobs(jobs, list, meta);
-      saveSamMeta(meta);
-      if(changed){ saveJobs(); render(); toast('Interventi aggiornati da Sam'); }
+  fetchSamPayload()
+    .then(function(payload){
+      pendingSamPayload = payload;
+      var key = getSamKey();
+      if(!key){
+        if(!syncKeyPromptShown){ syncKeyPromptShown = true; openSyncKey(''); }
+        return null;
+      }
+      return decryptSamPayload(payload, key)
+        .then(function(parsed){ applySamList(Array.isArray(parsed) ? parsed : parsed.interventi); })
+        .catch(function(){
+          if(!syncKeyPromptShown){
+            syncKeyPromptShown = true;
+            openSyncKey('La parola chiave salvata non apre gli interventi di Sam. Controllala e reinseriscila.');
+          }
+        });
     })
     .catch(function(){ /* offline o file assente: si continua coi dati locali */ });
 }
-
 function pad(n){ return (n < 10 ? '0' : '') + n; }
 function todayStr(d){
   d = d || new Date();
@@ -863,6 +946,50 @@ $('typeChips').addEventListener('click', function(ev){
 document.addEventListener('keydown', function(ev){
   if(ev.key === 'Escape'){ closeForm(); $('confirmOverlay').classList.remove('open'); }
 });
+
+/* Parola chiave sincronizzazione */
+$('syncKeyBtn').addEventListener('click', function(){ openSyncKey(''); });
+$('syncKeyCancel').addEventListener('click', closeSyncKey);
+$('syncKeyOverlay').addEventListener('click', function(ev){ if(ev.target === this) closeSyncKey(); });
+$('syncKeyRemove').addEventListener('click', function(){
+  try{ localStorage.removeItem(SAM_KEY_KEY); }catch(e){}
+  $('syncKeyInput').value = '';
+  updateSyncKeyStatus(); closeSyncKey();
+  toast('Chiave rimossa: la sincronizzazione con Sam è in pausa');
+});
+$('syncKeyForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  var key = normalizeSamKey($('syncKeyInput').value);
+  if(!key){
+    var err = $('syncKeyError');
+    err.textContent = 'Scrivi la parola chiave che ti ha dato Sam.';
+    err.classList.add('show');
+    return;
+  }
+  var saveBtn = $('syncKeySave');
+  saveBtn.disabled = true; saveBtn.textContent = 'Verifico…';
+  var payloadPromise = pendingSamPayload ? Promise.resolve(pendingSamPayload) : fetchSamPayload();
+  payloadPromise
+    .then(function(payload){
+      pendingSamPayload = payload;
+      return decryptSamPayload(payload, key);
+    })
+    .then(function(parsed){
+      try{ localStorage.setItem(SAM_KEY_KEY, key); }catch(e){}
+      $('syncKeyInput').value = '';
+      updateSyncKeyStatus(); closeSyncKey();
+      applySamList(Array.isArray(parsed) ? parsed : parsed.interventi);
+      toast('Parola chiave salvata: sincronizzazione attiva');
+    })
+    .catch(function(){
+      var err = $('syncKeyError');
+      err.textContent = 'Parola chiave sbagliata (o sei offline): controllala e riprova.';
+      err.classList.add('show');
+      $('syncKeyInput').focus();
+    })
+    .then(function(){ saveBtn.disabled = false; saveBtn.textContent = 'Salva e sincronizza'; });
+});
+updateSyncKeyStatus();
 
 /* Backup */
 $('exportBtn').addEventListener('click', function(){

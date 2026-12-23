@@ -1,7 +1,7 @@
 /* Gestionale Interventi — service worker per il funzionamento offline.
    Al primo caricamento da HTTPS salva app, manifest e icone nella cache:
    da quel momento l'app si apre anche senza internet. */
-var CACHE = 'gestionale-interventi-v3';
+var CACHE = 'gestionale-interventi-v4';
 var ASSETS = [
   './',
   './index.html',
@@ -33,9 +33,9 @@ self.addEventListener('fetch', function (event) {
   var url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  /* interventi.json (dati di Sam): sempre dalla rete, mai dalla cache vecchia.
+  /* interventi.enc.json (dati criptati di Sam): sempre dalla rete, mai dalla cache vecchia.
      Se sei offline la richiesta fallisce e l'app usa i dati gia' sul telefono. */
-  if (url.pathname.endsWith('/interventi.json')) {
+  if (url.pathname.endsWith('/interventi.enc.json')) {
     event.respondWith(fetch(event.request));
     return;
   }

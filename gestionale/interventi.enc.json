@@ -1,0 +1,8 @@
+{
+  "app": "gestionale-interventi",
+  "formato": "aes-gcm-pbkdf2-sha256",
+  "iterazioni": 210000,
+  "sale": "i+LwHsU+rfwp5rR8MZMLYg==",
+  "iv": "kTsvWOA5X03DXJyW",
+  "dati": "XFMQW4rlkaBSXpP8FHy1vSWGHvgcQgtgsKpi6wLbbi4CXPcbRkU24Ml7dbHrXuuX+kDkNjeYLlsTA/b9Bk0qBdP6fXgDpYJ0Zp72UENiFxlUcdSy3gA/EhS+PUFl2bbdHFFv2fEozo+h/SwA61BH2/OkaISHVw7fiVtXvGtQuFyP3yjUGHdy6YeBeRfwu9A2B6/4WdAP3ae6jPR23LlYeLZJDwN4p6640hNABKD08kBD797udTW43YrFM8wT0L0JIhEB3obaL2HWwx3jNBLEw3NFS4GgIyoJaL5l9dAMKRjAaGJ1Wt1+FWT1gzC4/9utUa6Xt8obgARL3Ea/pfrYaV0RKDdwN1KogBoZw4qt0uUFrdDLcxPLwXTcyaJBZ4nCnqknEqHxAqFgomwELNGFhX4mAxgUhwhO4yQV1XgFwAC0uHMrEADUWCr4VGAjKZ0yfXYY8WQeQ20eEWtXGfrK6veBesgbeDPCtVQbsJoj9TCwt7apUqan88l6HPYmNPb8ovEG9KrV8l37ZDpNgtenW2ULGoKKaDoDYtMATtjDSbE7XXUcXrDun3OdC7M45DdetMHAPdV8fVojTo7UJv0NExfD+5SBi1wNMjOqFHiyPhtO2Otm+qjOx1g7lwQ4MwwtJVD/doSs8L9u54yUgtejPdskbmbLP6Jbh6FCsfBgOungFQHzXnELY8Zirot3clf5Uc/fyngVa+bxAZxKPf1oOEEgYa0yavRpifpSSn2TmEOHKk1HI9cYx8K/udo6wk6siERpw88="
+}
