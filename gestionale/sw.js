@@ -1,7 +1,7 @@
 /* Gestionale Interventi — service worker per il funzionamento offline.
    Al primo caricamento da HTTPS salva app, manifest e icone nella cache:
    da quel momento l'app si apre anche senza internet. */
-var CACHE = 'gestionale-interventi-v4';
+var CACHE = 'gestionale-interventi-v5';
 var ASSETS = [
   './',
   './index.html',

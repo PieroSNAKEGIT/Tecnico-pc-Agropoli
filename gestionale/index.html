@@ -634,6 +634,7 @@ var ICON_NAV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 var ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
 var ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg>';
 var ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+var ICON_COPY = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 var ICON_REOPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>';
 
 function actionButtons(j, big){
@@ -643,6 +644,7 @@ function actionButtons(j, big){
   }
   if(j.indirizzo){
     html += '<a class="btn nav grow" href="' + esc(mapsUrl(j)) + '" target="_blank" rel="noopener">' + ICON_NAV + 'Naviga</a>';
+    html += '<button class="btn grow" type="button" data-act="copy-address" data-id="' + esc(j.id) + '">' + ICON_COPY + 'Copia indirizzo</button>';
   }
   if(!big){
     if(isOpen(j)){
@@ -655,6 +657,35 @@ function actionButtons(j, big){
   }
   html += '</div>';
   return html;
+}
+
+function copyAddress(job){
+  var text = ((job && job.indirizzo) || '').trim();
+  if(!text){ toast('Nessun indirizzo da copiare'); return; }
+  function done(){ toast('Indirizzo copiato: incollalo su Google Maps'); }
+  function fallback(){
+    try{
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly','');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      if(ok){ done(); return; }
+    }catch(e){}
+    window.prompt('Copia questo indirizzo e incollalo su Google Maps:', text);
+  }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done, fallback);
+  }else{
+    fallback();
+  }
 }
 
 function renderNext(){
@@ -874,6 +905,13 @@ $('searchClear').addEventListener('click', function(){
   $('searchInput').focus();
 });
 
+$('nextCard').addEventListener('click', function(ev){
+  var btn = ev.target.closest('button[data-act="copy-address"]');
+  if(!btn) return;
+  var id = btn.getAttribute('data-id');
+  for(var i=0;i<jobs.length;i++) if(jobs[i].id === id){ copyAddress(jobs[i]); return; }
+});
+
 $('list').addEventListener('click', function(ev){
   var btn = ev.target.closest('button[data-act]');
   if(!btn) return;
@@ -884,7 +922,8 @@ $('list').addEventListener('click', function(ev){
   var job = null;
   for(var i=0;i<jobs.length;i++) if(jobs[i].id === id) job = jobs[i];
   if(!job) return;
-  if(act === 'edit') openForm(job);
+  if(act === 'copy-address') copyAddress(job);
+  else if(act === 'edit') openForm(job);
   else if(act === 'done'){ job.stato = 'fatto'; saveJobs(); render(); toast('Segnato come fatto'); }
   else if(act === 'reopen'){ job.stato = 'da-fare'; saveJobs(); render(); toast('Intervento riaperto'); }
   else if(act === 'delete'){
